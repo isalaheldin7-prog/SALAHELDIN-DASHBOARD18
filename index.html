@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>لوحة تحكم التداول</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{
+--bg:#0a0a0f;
+--card:#111118;
+--border:#1f1f2a;
+--primary:#8b5cf6;
+--green:#10b981;
+--red:#ef4444;
+--text:#ffffff;
+--muted:#9ca3af;
+}
+
+*{box-sizing:border-box;}
+body{margin:0;padding:16px;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif;}
+
+/* القائمة الجانبية */
+.menu-btn{width:34px;height:28px;position:fixed;top:16px;right:16px;z-index:1100;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;}
+.menu-btn span{display:block;height:4px;background:var(--text);border-radius:2px;}
+.sidebar{position:fixed;top:0;right:-280px;width:280px;height:100%;background:var(--card);border-left:1px solid var(--border);padding:20px;transition:.3s;z-index:1000;overflow-y:auto;}
+.sidebar.active{right:0;}
+.sidebar h3{margin-top:0;color:var(--primary);}
+.sidebar a{display:block;padding:12px 0;color:var(--text);text-decoration:none;border-bottom:1px solid var(--border);font-size:14px;}
+.sidebar a:hover{color:var(--primary);}
+
+/* الأعلى */
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;}
+
+/* الإحصائيات */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px;}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:16px;}
+.card span{font-size:12px;color:var(--muted);}
+.card b{display:block;margin-top:6px;font-size:18px;}
+
+/* حقول الإدخال */
+input,select,button{width:100%;padding:10px;margin-top:6px;border-radius:8px;border:1px solid var(--border);background:#0f0f16;color:var(--text);}
+button{background:var(--primary);border:none;font-weight:bold;cursor:pointer;}
+
+/* الجدول */
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px;}
+th,td{padding:8px;border-bottom:1px solid var(--border);text-align:center;}
+.profit{color:var(--green);}
+.loss{color:var(--red);}
+
+/* التقويم */
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px;}
+.day{aspect-ratio:1;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:11px;background:#0f0f16;border:1px solid var(--border);}
+</style>
+</head>
+<body>
+
+<!-- القائمة الجانبية -->
+<div class="sidebar" id="sidebar">
+<h3>القائمة</h3>
+<a href="#">Dashboard</a>
+<a href="#">Trades</a>
+<a href="#">Calendar</a>
+<a href="#">Reports</a>
+<a href="#">Settings</a>
+</div>
+
+<!-- الأعلى -->
+<div class="top">
+<div class="menu-btn" id="menuBtn"><span></span><span></span><span></span></div>
+<h3>لوحة تحكم التداول</h3>
+</div>
+
+<!-- الأقسام -->
+<div id="dashboard-section" class="stats-section">
+  <div class="stats">
+    <div class="card"><span>صافي الربح</span><b id="net">0</b></div>
+    <div class="card"><span>نسبة الفوز</span><b id="wr">0%</b></div>
+    <div class="card"><span>عامل الربح</span><b id="pf">0</b></div>
+    <div class="card"><span>عدد الصفقات</span><b id="count">0</b></div>
+  </div>
+</div>
+
+<div id="trades-section" class="section" style="display:none">
+  <div class="card">
+    <select id="market">
+      <option>Forex</option><option>Crypto</option>
+      <option>Stocks</option><option>Futures</option>
+    </select>
+    <input id="symbol" placeholder="الرمز">
+    <select id="type"><option value="buy">شراء</option><option value="sell">بيع</option></select>
+    <input id="entry" placeholder="سعر الدخول">
+    <input id="exit" placeholder="سعر الخروج">
+    <input id="size" placeholder="الحجم">
+    <button onclick="addTrade()">إضافة صفقة</button>
+  </div>
+</div>
+
+<div id="calendar-section" class="section" style="display:none">
+  <div class="card">
+    <div class="calendar" id="calendar"></div>
+  </div>
+</div>
+
+<div id="reports-section" class="section" style="display:none">
+  <div class="card">قسم التقارير</div>
+</div>
+
+<div id="settings-section" class="section" style="display:none">
+  <div class="card">قسم الإعدادات</div>
+</div>
+
+<!-- الرسم البياني -->
+<div class="card">
+<canvas id="chart"></canvas>
+</div>
+
+<!-- جدول الصفقات -->
+<div class="card">
+<table>
+<thead><tr><th>السوق</th><th>الرمز</th><th>الربح/الخسارة</th></tr></thead>
+<tbody id="list"></tbody>
+</table>
+</div>
+
+<script>
+// Sidebar toggle
+const sidebar = document.getElementById("sidebar");
+const menuBtn = document.getElementById("menuBtn");
+menuBtn.addEventListener("click",()=>{sidebar.classList.toggle("active")});
+
+// تعريف العناصر
+const list = document.getElementById("list");
+const count = document.getElementById("count");
+const net = document.getElementById("net");
+const wr = document.getElementById("wr");
+const pf = document.getElementById("pf");
+const market = document.getElementById("market");
+const symbol = document.getElementById("symbol");
+const type = document.getElementById("type");
+const entry = document.getElementById("entry");
+const exit = document.getElementById("exit");
+const size = document.getElementById("size");
+
+// الأقسام
+const sections = {
+  "Dashboard": document.getElementById("dashboard-section"),
+  "Trades": document.getElementById("trades-section"),
+  "Calendar": document.getElementById("calendar-section"),
+  "Reports": document.getElementById("reports-section"),
+  "Settings": document.getElementById("settings-section")
+};
+
+// روابط القائمة
+sidebar.querySelectorAll("a").forEach(link => {
+  link.addEventListener("click",(e)=>{
+    e.preventDefault();
+    const sectionName = link.textContent.trim();
+    Object.values(sections).forEach(sec => sec.style.display="none");
+    if(sections[sectionName]) sections[sectionName].style.display="block";
+    sidebar.classList.remove("active");
+  });
+});
+
+// التداول
+let trades = JSON.parse(localStorage.trades || "[]");
+const calendar = document.getElementById("calendar");
+const ctx = document.getElementById("chart").getContext("2d");
+
+const chart = new Chart(ctx,{
+  type: "bar",
+  data: { labels: [], datasets: [{ data: [], backgroundColor: [] }] },
+  options: { plugins:{legend:{display:false}}, scales:{x:{ticks:{color:"#fff"}},y:{ticks:{color:"#fff"}}} }
+});
+
+function render(){
+  let profit=0, loss=0, wins=0;
+  list.innerHTML=""; calendar.innerHTML="";
+
+  let dailyStats = {};
+  trades.forEach((t,i)=>{
+    t.pnl>=0 ? (profit+=t.pnl, wins++) : (loss+=-t.pnl);
+    list.innerHTML += `<tr class="${t.pnl>=0?'profit':'loss'}"><td>${t.market}</td><td>${t.symbol}</td><td>${t.pnl.toFixed(2)}</td></tr>`;
+    const day = i+1;
+    if(!dailyStats[day]) dailyStats[day]={count:0,pnl:0};
+    dailyStats[day].count++;
+    dailyStats[day].pnl += t.pnl;
+  });
+
+  count.textContent = trades.length;
+  net.textContent = (profit-loss).toFixed(2);
+  wr.textContent = trades.length ? (wins/trades.length*100).toFixed(1)+"%" : "0%";
+  pf.textContent = loss ? (profit/loss).toFixed(2) : profit.toFixed(2);
+
+  const maxDay = Math.max(...Object.keys(dailyStats));
+  for(let i=1;i<=maxDay;i++){
+    const info = dailyStats[i] || {count:0,pnl:0};
+    const d = document.createElement("div");
+    d.className="day";
+    d.textContent = info.count;
+    if(info.pnl>0) d.style.background="#10b981";
+    else if(info.pnl<0) d.style.background="#ef4444";
+    else d.style.background="#f3f4f6";
+    d.style.border = "1px solid #27272a";
+    d.style.color = info.pnl===0 ? "#000" : "#fff";
+    calendar.appendChild(d);
+  }
+
+  chart.data.labels = trades.map((_,i)=>i+1);
+  chart.data.datasets[0].data = trades.map(t=>t.pnl);
+  chart.data.datasets[0].backgroundColor = trades.map(t=>t.pnl>0?"#10b981":t.pnl<0?"#ef4444":"#f3f4f6");
+  chart.update();
+}
+
+function addTrade(){
+  let e=+entry.value, x=+exit.value, s=+size.value;
+  if(!e||!x||!s) return;
+  let pnl = type.value==="buy" ? (x-e)*s : (e-x)*s;
+  trades.push({market:market.value, symbol:symbol.value, pnl});
+  localStorage.trades = JSON.stringify(trades);
+  render();
+}
+
+render();
+</script>
+</body>
+</html>
